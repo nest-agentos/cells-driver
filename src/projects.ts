@@ -49,6 +49,7 @@ export interface ProjectClient {
     setHarnessApprovals?(project: RemoteProject, settings: HarnessApprovalSettings, options?: OperationOptions): Promise<HarnessApprovalSettings>;
     setExecution?(project: RemoteProject, execution: ProjectEnvironment, options?: OperationOptions): Promise<RemoteProject>;
     search?(project: RemoteProject, query: FileSearchQuery, options?: OperationOptions): Promise<FileSearchResult>;
+    resolvePath?(project: Pick<RemoteProject, 'id' | 'revision'>, path: string, options?: OperationOptions, operationId?: string): Promise<{path: string; revision: number; specificity: number; kind: 'physical' | 'workspace' | 'project'; project: RemoteProject}>;
     roots(options?: OperationOptions): Promise<{ roots: Array<{alias: string; access: 'ro' | 'rw'}>; execution: boolean; backend: string }>;
     list(options?: OperationOptions): Promise<RemoteProject[]>;
     read(id: string, options?: OperationOptions): Promise<RemoteProject>;
@@ -145,6 +146,15 @@ export class CellsProjectClient implements ProjectClient {
             if (typeof capabilities?.fileSearchVersion !== 'number' || !Number.isSafeInteger(capabilities.fileSearchVersion) || capabilities.fileSearchVersion < 2) throw new FSError('ECAPABILITY', 'Scoped file search requires a newer server');
         }
         return validateFileSearch(await this.rpc.call('project_search', {projectId: project.id, revision: project.revision, ...query}, options));
+    }
+    async resolvePath(project: Pick<RemoteProject, 'id' | 'revision'>, path: string, options?: OperationOptions, operationId?: string): Promise<{path: string; revision: number; specificity: number; kind: 'physical' | 'workspace' | 'project'; project: RemoteProject}> {
+        const version = (await this.rpc.metadata?.(options))?.projectPathResolution;
+        if (version !== 1 && version !== 2) throw new FSError('ECAPABILITY', 'Path resolution requires an updated Cells node');
+        const value = await this.rpc.call('project_resolve_path', {projectId: project.id, revision: project.revision, path, requestId: operationId ?? requestId()}, options) as {path?: unknown; revision?: unknown; specificity?: unknown; kind?: unknown; project?: unknown};
+        if (typeof value?.path !== 'string' || !value.path || value.path.length > 4096 || value.path.startsWith('/') || /[\\\0]/u.test(value.path) || value.path.split('/').some(part => !part || part === '.' || part === '..') || value.revision !== project.revision || !Number.isSafeInteger(value.specificity) || (value.specificity as number) < 1 || !['physical','workspace','project'].includes(value.kind as string)) throw new FSError('EIO', 'Invalid path resolution');
+        const binding = version === 1 ? await this.read(project.id, options) : validateProject(value.project);
+        if (binding.id !== project.id || binding.revision !== project.revision) throw new FSError('EIO', 'Invalid path resolution binding');
+        return {path: value.path, revision: project.revision, specificity: value.specificity as number, kind: value.kind as 'physical' | 'workspace' | 'project', project: binding};
     }
     async roots(options?: OperationOptions) {
         const value = await this.rpc.call('project_roots', {}, options) as Awaited<ReturnType<ProjectClient['roots']>>;
