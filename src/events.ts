@@ -53,6 +53,7 @@ export class NodeEventHub {
         for (const stream of this.streams) stream.countTopics(counts);
         return counts;
     }
+    get active(): boolean { return this.streams.size > 0; }
     reconnect(): void { for (const stream of this.streams) stream.reconnect(); }
     close(): void { this.closed = true; for (const stream of this.streams) stream.close(); this.streams.clear(); }
 }

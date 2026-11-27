@@ -34,13 +34,19 @@ export interface CellsDriver extends HttpSourceProvider {
 export function createCellsDriver(resolveCredential?: (reference: string) => string | Promise<string>, fetch = globalThis.fetch): CellsDriver {
     const secrets = new Map<string, string>();
     const statusLifetime = new AbortController();
-    const eventHubs = new Map<string, NodeEventHub>();
+    const eventHubs = new Map<string, {credentialRef: string; hub: NodeEventHub}>();
     const eventHub = (connection: Connection): NodeEventHub => {
         const endpoint = new URL(connection.endpoint.endsWith('/') ? connection.endpoint : connection.endpoint+'/');
         const key = JSON.stringify([endpoint.href, connection.credentialRef, connection.username, connection.anonymous, connection.authorization]);
-        let hub = eventHubs.get(key);
-        if (!hub) { hub = new NodeEventHub(new URL('v1/events',endpoint),authenticatedFetch(connection,credential,fetch)); eventHubs.set(key,hub); }
-        return hub;
+        let entry = eventHubs.get(key);
+        if (!entry) {
+            for (const [existingKey, existing] of eventHubs) {
+                if (!existing.hub.active) { existing.hub.close(); eventHubs.delete(existingKey); }
+            }
+            entry = {credentialRef: connection.credentialRef, hub: new NodeEventHub(new URL('v1/events',endpoint),authenticatedFetch(connection,credential,fetch))};
+            eventHubs.set(key,entry);
+        }
+        return entry.hub;
     };
     const credential = async (ref: string) => {
         const value = secrets.get(ref) ?? await resolveCredential?.(ref);
@@ -62,10 +68,16 @@ export function createCellsDriver(resolveCredential?: (reference: string) => str
             discoverNode(connection,password?async()=>password:credential,fetch,clients,options),
         setCredential(ref: string, value: string) {
             const previous = secrets.get(ref); secrets.set(ref, value);
-            for (const hub of eventHubs.values()) hub.reconnect();
-            return () => { if (previous === undefined) secrets.delete(ref); else secrets.set(ref, previous); for (const hub of eventHubs.values()) hub.reconnect(); };
+            for (const entry of eventHubs.values()) if (entry.credentialRef === ref) entry.hub.reconnect();
+            return () => {
+                if (previous === undefined) secrets.delete(ref); else secrets.set(ref, previous);
+                for (const entry of eventHubs.values()) if (entry.credentialRef === ref) entry.hub.reconnect();
+            };
         },
-        clearCredential(ref: string) { secrets.delete(ref); for (const hub of eventHubs.values()) hub.reconnect(); },
+        clearCredential(ref: string) {
+            secrets.delete(ref);
+            for (const [key, entry] of eventHubs) if (entry.credentialRef === ref) { entry.hub.close(); eventHubs.delete(key); }
+        },
         harness(connection: Connection) {
             requireNative(connection);
             const snapshot = { ...connection };
@@ -119,7 +131,7 @@ export function createCellsDriver(resolveCredential?: (reference: string) => str
             results.push(...await Promise.allSettled([disposeFiles()]));
             const errors = results.flatMap(r => r.status === 'rejected' ? [r.reason] : []);
             if (errors.length) throw new AggregateError(errors, 'cells resources failed to close');
-            for (const hub of eventHubs.values()) hub.close(); eventHubs.clear();
+            for (const {hub} of eventHubs.values()) hub.close(); eventHubs.clear();
             secrets.clear();
         },
     });
