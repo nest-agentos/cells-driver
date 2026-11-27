@@ -4,6 +4,7 @@ import { NodeEventHub, requireEventCapability, type RemoteEventListener } from '
 
 export interface CellsRpc {
     call(name: string, args: object, options?: OperationOptions): Promise<unknown>;
+    readProject?(args: {projectId: string; includeHarness: true}, options?: OperationOptions): Promise<unknown>;
     metadata?(options?: OperationOptions): Promise<Record<string, unknown> | undefined>;
     subscribe(plugin: string, args: Record<string, unknown>, listener: RemoteEventListener): () => void;
     close(): Promise<void>;
@@ -17,15 +18,25 @@ export function createCellsRpc(endpoint: string, fetch: typeof globalThis.fetch,
     let connecting: Promise<void> | undefined;
     const subscriptions = new Set<() => void>();
     const connect = () => connecting ??= client.connect(lifetime.signal).catch(error => {connecting = undefined; throw error;});
-    const invoke = async <T>(options: OperationOptions | undefined, run: (scope: ReturnType<typeof operationScope>) => Promise<T>): Promise<T> => {
+    const invoke = async <T>(options: OperationOptions | undefined, run: (scope: ReturnType<typeof operationScope>) => Promise<T>, needsMetadata = true): Promise<T> => {
         const scope = operationScope({...options,timeoutMs:options?.timeoutMs ?? 30_000},lifetime.signal);
         try {
-            checkOperation(scope.options);await waitFor(connect(),scope.options.signal);checkOperation(scope.options);
+            checkOperation(scope.options);
+            if (needsMetadata) await waitFor(connect(), scope.options.signal);
+            checkOperation(scope.options);
             return await run(scope);
         } finally {scope.dispose();}
     };
     return {
         call:(name,args,options) => invoke(options,scope => client.call(name,args,{signal:scope.options.signal,timeout:scope.remaining()})),
+        readProject: (args, options) => invoke(options, async scope => {
+            const result = await client.call('project_read', args, {signal: scope.options.signal, timeout: scope.remaining()}) as {node?: unknown};
+            if (result?.node !== undefined && !connecting) {
+                client.acceptMetadata(result.node);
+                connecting = Promise.resolve();
+            }
+            return result;
+        }, false),
         metadata:options => invoke(options,async () => client.metadata()),
         subscribe(plugin,args,listener) {
             let stopped = false, stop: (() => void) | undefined;

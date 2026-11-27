@@ -1,6 +1,30 @@
 import { expect, it, vi } from 'vitest';
 import { CellsProjectClient } from '../src/projects';
+import { createCellsRpc } from '../src/harness/rpc';
 const project = {id:'p',name:'Notes',alias:'home',path:'group/notes',access:'rw' as const,revision:2,mounts:[]};
+
+it.each([true, false])('reads the project and initial Harness metadata with compatible nodes (%s)', async combined => {
+    const descriptors = {epoch: 'e', profiles: [{id: 'codex', kind: 'codex', projectRuntime: true, workspaces: [],
+        capabilities: {history: true, create: true, resume: true, interrupt: true, interactions: true}}]};
+    const node = {api: {version: 1}}, paths: string[] = [];
+    const fetcher: typeof fetch = async (input, init) => {
+        const path = new URL(String(input)).pathname; paths.push(path);
+        if (path === '/v1/capabilities') return Response.json({node});
+        if (path === '/v1/api/projects/read') {
+            expect(JSON.parse(String(init?.body))).toEqual({projectId: 'p', includeHarness: true});
+            return Response.json({ok: true, value: {project, ...(combined && {node, harness: descriptors})}});
+        }
+        return Response.json({ok: true, value: descriptors});
+    };
+    const client = new CellsProjectClient(createCellsRpc('https://cells.example', fetcher));
+    const harness = client.harness(await client.readForHarness('p'));
+    try {
+        expect((await harness.profiles()).profiles[0].workspaces).toEqual([{id: 'p'}]);
+        expect(paths).toEqual(combined ? ['/v1/api/projects/read'] : ['/v1/api/projects/read','/v1/capabilities','/v1/api/harness/profiles']);
+        await harness.profiles();
+        expect(paths.at(-1)).toBe('/v1/api/harness/profiles');
+    } finally {await harness.close();}
+});
 it.each([undefined,1])('negotiates relative channel paths while keeping older nodes compatible (%s)',async version=>{
     const call=vi.fn(async()=>({accepted:true}));
     const client=new CellsProjectClient({call,metadata:async()=>({projectChannelPaths:version}),close:vi.fn()});

@@ -53,6 +53,7 @@ export interface ProjectClient {
     roots(options?: OperationOptions): Promise<{ roots: Array<{alias: string; access: 'ro' | 'rw'}>; execution: boolean; backend: string }>;
     list(options?: OperationOptions): Promise<RemoteProject[]>;
     read(id: string, options?: OperationOptions): Promise<RemoteProject>;
+    readForHarness?(id: string, options?: OperationOptions): Promise<RemoteProject>;
     register(input: RegisterProject, options?: OperationOptions): Promise<RemoteProject>;
     configure(project: RemoteProject, name: string, mounts: ProjectMount[], options?: OperationOptions): Promise<RemoteProject>;
     binding?(id: string, options?: OperationOptions): Promise<RemoteProject>;
@@ -64,6 +65,7 @@ export interface ProjectClient {
     close(): Promise<void>;
 }
 export class CellsProjectClient implements ProjectClient {
+    private readonly initialHarness = new WeakMap<RemoteProject, unknown>();
     async draft(project: Pick<RemoteProject, 'id' | 'revision'>, input: Parameters<NonNullable<ProjectClient['draft']>>[1], options?: OperationOptions): Promise<CellsDraftResult> {
         const meta = await this.rpc.metadata?.(options);
         if (input.action === 'resolve' && meta?.projectDrafts !== 1) return {conversationId: null};
@@ -168,6 +170,13 @@ export class CellsProjectClient implements ProjectClient {
         return value.projects.map(validateProject);
     }
     read(id: string, options?: OperationOptions) { return this.project('project_read',{projectId:id},options); }
+    async readForHarness(id: string, options?: OperationOptions): Promise<RemoteProject> {
+        if (!this.rpc.readProject) return this.read(id, options);
+        const value = await this.rpc.readProject({projectId: id, includeHarness: true}, options) as {project?: unknown; harness?: unknown};
+        const project = validateProject(value?.project);
+        if (value.harness !== undefined) this.initialHarness.set(project, value.harness);
+        return project;
+    }
     register(input: RegisterProject, options?: OperationOptions) { return this.project('project_register',input,options); }
     configure(project: RemoteProject, name: string, mounts: ProjectMount[], options?: OperationOptions) {
         return this.project('project_configure',{projectId:project.id,revision:project.revision,name,mounts},options);
@@ -193,7 +202,11 @@ export class CellsProjectClient implements ProjectClient {
         if (!value?.process || typeof value.process.state !== 'string' || typeof value.process.stdout !== 'string' || typeof value.process.stderr !== 'string') throw new FSError('EIO','Invalid project process');
         return value.process;
     }
-    harness(project: RemoteProject, options?: {readOnly?: boolean}) { return new CellsHarnessClient(this.rpc,{projectId:project.id,revision:project.revision,capabilities:project.capabilities,...options}); }
+    harness(project: RemoteProject, options?: {readOnly?: boolean}) {
+        const initial = this.initialHarness.get(project);
+        this.initialHarness.delete(project);
+        return new CellsHarnessClient(this.rpc,{projectId:project.id,revision:project.revision,capabilities:project.capabilities,...options}, initial);
+    }
     private async project(name: string, args: object, options?: OperationOptions) {
         const value = await this.rpc.call(name,args,options) as {project?: unknown}; return validateProject(value?.project);
     }

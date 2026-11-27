@@ -1,5 +1,5 @@
 import { requestId as createRequestId } from '../files/request-id';
-import { FSError, type OperationOptions } from '@nestos/vfs-core';
+import { checkOperation, FSError, type OperationOptions } from '@nestos/vfs-core';
 import type { HarnessClient, HarnessMutationOptions, HarnessEvents, HarnessHistory, HarnessPage, HarnessReceipt, HarnessSession, HarnessHistoryOptions, HarnessEventsOptions } from './contracts';
 import { CellsRpc } from './rpc';
 import { HarnessEventFeed } from './event-feed';
@@ -91,7 +91,8 @@ export class CellsHarnessClient implements HarnessClient {
     private directoryStop?: () => void;
     private readonly directoryListeners = new Set<() => void>();
     private readonly pathSubscriptions = new Set<() => void>();
-    constructor(private readonly rpc: CellsRpc, private readonly scope: {projectId: string; revision: number; readOnly?: boolean; capabilities?: import('../authorization').RemoteProjectCapabilities} | undefined = undefined) {}
+    constructor(private readonly rpc: CellsRpc, private readonly scope: {projectId: string; revision: number; readOnly?: boolean; capabilities?: import('../authorization').RemoteProjectCapabilities} | undefined = undefined,
+        private initialProfiles?: unknown) {}
     subscribeChannel(scopeId: string, listener: () => void): () => void {
         if (!this.scope || !/^[A-Za-z0-9_-]{1,128}$/.test(scopeId)) throw new FSError('EINVAL', 'Invalid channel scope');
         const notify = () => {try {listener();} catch {console.warn('[Cells] Channel observer failed', {code: 'EVENT_OBSERVER_FAILED'});}};
@@ -153,7 +154,11 @@ export class CellsHarnessClient implements HarnessClient {
         return {...result, matches: result.matches.map(row => ({...row, turnId: row.turnId ?? undefined, itemId: row.itemId ?? undefined}))};
     }
     async profiles(options?: OperationOptions) {
-        const value = validateProfiles(await this.rpc.call('harness_profiles', {}, options));
+        checkOperation(options);
+        if (this.closed) throw new FSError('EIO', 'Harness client closed');
+        const initial = this.initialProfiles;
+        this.initialProfiles = undefined;
+        const value = validateProfiles(initial ?? await this.rpc.call('harness_profiles', {}, options));
         this.epoch = value.epoch;
         if (this.scope) value.profiles=value.profiles.filter(profile => profile.projectRuntime).map(profile => ({...profile,projectCapabilities:this.scope!.capabilities,workspaces:[{id:this.scope!.projectId}]}));
         if (this.scope?.capabilities?.sessionControl === false) value.profiles=value.profiles.map(profile => ({...profile, capabilities:{...profile.capabilities,create:false,resume:false,interrupt:false,steer:false,interactions:false,fork:false,checkpointFork:false,rename:false,archive:false,unarchive:false,delete:false}}));

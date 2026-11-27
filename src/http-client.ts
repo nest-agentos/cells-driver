@@ -7,9 +7,13 @@ export class CellsHttpClient {
     constructor(private readonly base: URL, private readonly fetch: typeof globalThis.fetch) {}
     async connect(signal?:AbortSignal): Promise<void> {
         const value = await this.request('v1/capabilities',undefined,signal?AbortSignal.any([signal,AbortSignal.timeout(30_000)]):undefined) as Record<string, unknown>;
-        this.descriptor = value.node as Record<string, unknown>;
-        if (!this.descriptor || (this.descriptor.api as {version?: unknown} | undefined)?.version !== 1)
+        this.acceptMetadata(value?.node);
+    }
+    acceptMetadata(value: unknown): void {
+        const descriptor = value as Record<string, unknown> | undefined;
+        if (!descriptor || (descriptor.api as {version?: unknown} | undefined)?.version !== 1)
             throw new FSError('ECAPABILITY', 'Unsupported Cells API');
+        this.descriptor = descriptor;
     }
     metadata() { return this.descriptor; }
     async close(): Promise<void> {}

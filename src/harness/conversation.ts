@@ -121,16 +121,17 @@ export class HarnessConversation implements HarnessConversationPort {
             || item.commandId !== undefined && command.id !== item.commandId || item.commandRevision !== undefined && command.revision !== item.commandRevision) throw new FSError('ECAPABILITY', 'Queued native command changed or is unavailable');
         return this.sendCommand(command.name, command.arguments, item.selection, item.text, item.attemptId ?? item.id, command, true);
     }
-    async models(): Promise<HarnessModelCatalog> {
+    async models(options?: Pick<OperationOptions, 'timeoutMs'>): Promise<HarnessModelCatalog> {
         if (!this.profile.capabilities.models || !this.client.models) return {models: []};
-        return validateModels(await this.client.models(this.profile.id, this.session?.id, this.options()));
+        return validateModels(await this.client.models(this.profile.id, this.session?.id, {...this.options(), ...options}));
     }
     private nativeCommands: import('./contracts').HarnessSlashCommand[] = [];
     private commandCatalogObservation?: import('./contracts').HarnessCommandObservation;
-    async commands() {
+    async commands(options?: Pick<OperationOptions, 'timeoutMs'>) {
         if (!this.profile.capabilities.slashCommands || !this.client.commands) return [];
-        const catalog = this.client.commandCatalog ? await this.client.commandCatalog(this.profile.id, this.session?.id, this.options())
-            : {commands: await this.client.commands(this.profile.id, this.session?.id, this.options())};
+        const request = {...this.options(), ...options};
+        const catalog = this.client.commandCatalog ? await this.client.commandCatalog(this.profile.id, this.session?.id, request)
+            : {commands: await this.client.commands(this.profile.id, this.session?.id, request)};
         this.nativeCommands = catalog.commands;
         this.commandCatalogObservation = catalog.observation;
         return this.availableCommands();
@@ -336,8 +337,12 @@ export class HarnessConversation implements HarnessConversationPort {
             canInterrupt: !!this.session && !!turnId && this.controls.canStart({sessionId: this.session.id, turnId}),
             requests: this.requests, respondingIds: this.responses.map(row => row.id)});
     }
-    private async restore() {
-        if (this.loaded) return false;
+    private restoration?: Promise<boolean>;
+    private restore(): Promise<boolean> {
+        if (this.loaded) return Promise.resolve(false);
+        return this.restoration ??= this.loadRecovery().finally(() => {this.restoration = undefined;});
+    }
+    private async loadRecovery(): Promise<boolean> {
         const record = await this.journal?.load();
         if (record?.pending?.consumeDraft !== undefined && record.pending.consumeDraft !== false) throw new FSError('EINVAL', 'Invalid native draft consumption');
         if (record?.sessionId && !this.session) this.session = {id: record.sessionId, title: record.sessionId, cwd: null, status: null, updatedAt: null, resumable: false};
@@ -1061,7 +1066,7 @@ export interface HarnessConversationPort {
     editInstructionQueue?(edit: HarnessQueueEdit): Promise<HarnessConversationSnapshot>;
     subscribe(listener: () => void): () => void;
     readonly kind: string;
-    commands?(): Promise<import('./contracts').HarnessSlashCommand[]>;
+    commands?(options?: Pick<OperationOptions, 'timeoutMs'>): Promise<import('./contracts').HarnessSlashCommand[]>;
     command?(name: string, args?: string, selection?: HarnessModelSelection, inputText?: string, submissionId?: string, expected?: Pick<HarnessSlashCommand,'id' | 'revision' | 'kind' | 'execution'>): Promise<HarnessConversationSnapshot>;
     snapshot(): HarnessConversationSnapshot;
     delete?(): Promise<HarnessConversationSnapshot>;
@@ -1074,7 +1079,7 @@ export interface HarnessConversationPort {
     saveDraft(text: string, attachments?: HarnessAttachment[]): Promise<void>;
     read(options?: {includeUsage?: false}): Promise<HarnessConversationSnapshot>;
     refresh(): Promise<HarnessConversationSnapshot>;
-    models?(): Promise<HarnessModelCatalog>;
+    models?(options?: Pick<OperationOptions, 'timeoutMs'>): Promise<HarnessModelCatalog>;
     send(text: string, attachments?: HarnessAttachment[], selection?: HarnessModelSelection, submissionId?: string): Promise<HarnessConversationSnapshot>;
     interrupt(request?: HarnessInterruptRequest): Promise<HarnessConversationSnapshot>;
     reconcileControl?(operationId?: string): Promise<HarnessConversationSnapshot>;
