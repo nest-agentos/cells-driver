@@ -6,7 +6,7 @@ export class HttpResponseError extends FSError {
     get httpStatus(): number { return this.status; }
 }
 
-export async function responseError(response: Response): Promise<FSError> {
+export async function responseError(response: Response): Promise<HttpResponseError> {
     let declared: unknown, message: unknown;
     try {
         const payload = JSON.parse(new TextDecoder().decode(await boundedBody(response, 64 * 1024))) as { code?: unknown; message?: unknown };

@@ -6,6 +6,7 @@ import { cancellationReason, stagedCancellation, pause } from './transport/cance
 import { mutationResult, HttpMutationError } from './transport/mutation';
 export { HttpMutationError } from './transport/mutation';
 import { retryDelay } from './transport/retry';
+import { ProjectFileRevision, type ProjectFileBinding } from './project-revision';
 export { HttpResponseError } from './transport/errors';
 
 import { checkOperation, FSError, FSOperationCancelledError, operationScope, type OperationOptions } from '@nestos/vfs-core';
@@ -21,6 +22,7 @@ export interface HttpConnectionOptions {
     fetch?: typeof globalThis.fetch;
     timeoutMs?: number;
     maxReadBytes?: number;
+    projectBinding?: ProjectFileBinding;
 }
 
 export class HttpTransport {
@@ -28,11 +30,13 @@ export class HttpTransport {
     private readonly eventStops = new Set<() => void>();
     private readonly endpoint: URL;
     private readonly lifetime = new AbortController();
+    private readonly project?: ProjectFileRevision;
     constructor(private readonly config: HttpConnectionOptions) {
         if (config.maxReadBytes !== undefined && (!Number.isSafeInteger(config.maxReadBytes) || config.maxReadBytes < 0)) throw new FSError('EINVAL', 'Invalid read limit');
         this.endpoint = new URL(config.endpoint.endsWith('/') ? config.endpoint : config.endpoint + '/');
         if (!['http:', 'https:'].includes(this.endpoint.protocol) || this.endpoint.username || this.endpoint.password
             || this.endpoint.search || this.endpoint.hash) throw new FSError('EINVAL', 'Invalid file server endpoint');
+        if (config.projectBinding) this.project = new ProjectFileRevision(config.projectBinding, this.lifetime.signal);
         this.events = config.events ?? new NodeEventHub(new URL('v1/events', this.endpoint), async (input,init) =>
             (config.fetch ?? globalThis.fetch)(input,{...init, headers:await this.headers(init?.headers)}));
     }
@@ -74,8 +78,7 @@ export class HttpTransport {
             const headers = await this.headers(init.headers); checkOperation(scope.options);
             if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
             sent = true;
-            const response = await this.send(route, { ...init, headers }, scope.options, scope.remaining);
-            if (requireOk && !response.ok) throw await responseError(response);
+            const response = await this.readResponse(route, {...init, headers}, scope, requireOk);
             return await consume(response);
         } catch (error) {
             reportHttpFailure(this.endpoint, route, init.method ?? 'GET', error, scope.options,
@@ -85,6 +88,15 @@ export class HttpTransport {
             if (error instanceof FSError) throw error;
             throw new FSError('EIO', 'File server request failed', 'connect', undefined, error instanceof Error ? error : undefined);
         } finally { scope.dispose(); }
+    }
+    private async readResponse(route: string, init: RequestInit, scope: ReturnType<typeof operationScope>, requireOk: boolean): Promise<Response> {
+        let response = await this.send(route, init, scope.options, scope.remaining);
+        if (!requireOk || response.ok) return response;
+        const error = await responseError(response);
+        if (error.status !== 409 || !await this.project?.recover(route, init, error.remoteCode, scope.options.signal)) throw error;
+        response = await this.send(route, init, scope.options, scope.remaining);
+        if (!response.ok) throw await responseError(response);
+        return response;
     }
     async mutate<T>(route: string, init: RequestInit, statusRoute: string, options?: OperationOptions): Promise<T> {
         const operationId = requestId();
@@ -130,6 +142,7 @@ export class HttpTransport {
         }
         if (this.config.anonymous) headers.delete('Authorization');
         else headers.set('Authorization', this.authorization(await this.config.credential()));
+        this.project?.apply(headers);
         return headers;
     }
     private async send(route: string, init: RequestInit, options: OperationOptions, remaining: () => number | undefined): Promise<Response> {

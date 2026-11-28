@@ -13,13 +13,16 @@ import { HarnessConversation, type HarnessConversationPort } from './harness/con
 import { HarnessStatusObserver, type HarnessStatusPort } from './harness/status-observer';
 import { NodeEventHub } from './events';
 import {readNodeStatus, type CellsNodeStatus} from './node-status';
+import type { ProjectFileBinding } from './files/project-revision';
 
 type Connection = Omit<RemoteConnection, 'alias'>;
+type FileConnection = RemoteConnection & {serverProjectId?: string; serverProjectRevision?: number;
+    access?: 'ro' | 'rw'; recoverProjectRevision?: ProjectFileBinding['recover']};
 export interface CellsDescriptor { authorization?: RemoteAuthorization; version: 1; httpEndpoint: string; serverId: string | null; fileProtocol: 'fs-agent-http-v1'; harness: boolean; projects?: boolean; sync?: boolean; projectProtocol?: string; directorySync?: boolean; directorySyncVersion?: number; fileSearch?: boolean; directoryEvents?: boolean; events?: {version:1;transport:'sse';endpoint:'/v1/events'}; }
 export interface CellsDriver extends HttpSourceProvider {
     nodeStatus(connection:Connection,options?:import('@nestos/vfs-core').OperationOptions):Promise<CellsNodeStatus>;
     observeHarness(client: HarnessClient, writable?: boolean, options?: {watchFiles?: boolean}): HarnessStatusPort;
-    open(connection: RemoteConnection & {serverProjectId?: string; serverProjectRevision?: number; access?: 'ro' | 'rw'}, options?: import('@nestos/vfs-core').OperationOptions): ReturnType<HttpSourceProvider['open']>;
+    open(connection: FileConnection, options?: import('@nestos/vfs-core').OperationOptions): ReturnType<HttpSourceProvider['open']>;
     resolveCredential(reference: string): Promise<string>;
     discover(connection: Connection, options?: import('@nestos/vfs-core').OperationOptions): Promise<CellsDescriptor>;
     discoverDraft(connection: Connection,password:string,options?:import('@nestos/vfs-core').OperationOptions):Promise<CellsDescriptor>;
@@ -86,15 +89,11 @@ export function createCellsDriver(resolveCredential?: (reference: string) => str
             client.close = async () => { clients.delete(client); await close(); };
             clients.add(client); return client;
         },
-        async open(connection: RemoteConnection & {serverProjectId?: string; serverProjectRevision?: number; access?: 'ro' | 'rw'}, options?: import('@nestos/vfs-core').OperationOptions) {
+        async open(connection: FileConnection, options?: import('@nestos/vfs-core').OperationOptions) {
             if (connection.protocol === 'webdav' || !connection.serverProjectId) return openFiles(connection,options);
-            const scopedFetch: typeof globalThis.fetch = (input,init) => {
-                const headers=new Headers(init?.headers); headers.set('x-fsagent-project',connection.serverProjectId!);
-                headers.set('x-fsagent-project-revision',String(connection.serverProjectRevision));
-                headers.set('x-fsagent-project-readonly',String(connection.access==='ro'));
-                return fetch(input,{...init,headers});
-            };
-            const backend=new HttpFSBackend({...connection,credential:() => credential(connection.credentialRef),fetch:scopedFetch});
+            const projectBinding = {id: connection.serverProjectId, revision: connection.serverProjectRevision,
+                readOnly: connection.access === 'ro', recover: connection.recoverProjectRevision};
+            const backend=new HttpFSBackend({...connection,credential:() => credential(connection.credentialRef),fetch,projectBinding});
             try {
                 await backend.init(options);
                 const owner=await createFileSystemSource({backend:new FileStorageAdapter(backend),viewId:`project:${connection.serverProjectId}:${connection.alias}`,access:connection.access ?? 'ro',tags:false});
