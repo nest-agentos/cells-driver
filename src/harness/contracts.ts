@@ -76,7 +76,7 @@ export interface HarnessEventsOptions extends OperationOptions { toolDetail?: 's
 export interface HarnessHistoryOptions extends HarnessEventsOptions { cursor?: string; includeUsage?: false }
 export interface HarnessReceipt { requestId: string; outcome: 'committed' | 'not-committed' | 'unknown'; result?: unknown; code?: string }
 export interface HarnessMutationOptions extends OperationOptions { requestId?: string; epoch?: string }
-export interface HarnessCreateOptions extends HarnessMutationOptions {directory?: string}
+export interface HarnessCreateOptions extends HarnessMutationOptions {directory?: string; approvalPolicy?: 'allowAllForSession'}
 export interface HarnessForkOptions extends HarnessMutationOptions {lastTurnId?: string}
 export interface HarnessForkResult {session: HarnessSession; checkpoint?: {sourceSessionId: string; turnId: string; verified: boolean; code?: string}}
 export interface HarnessAttachment {kind: 'text' | 'image'; name: string; content: string; mimeType?: string}

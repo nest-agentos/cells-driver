@@ -231,7 +231,12 @@ export class CellsHarnessClient implements HarnessClient {
             const profile = (await this.profiles(options)).profiles.find(row => row.id === profileId);
             if (!profile?.capabilities.workingDirectory) throw new FSError('ECAPABILITY', 'Project working-directory selection requires a newer node');
         }
-        return this.session('harness_create', {profileId, workspaceId, ...(options?.directory ? {directory: options.directory} : {})}, options);
+        return this.session('harness_create', {
+            profileId,
+            workspaceId,
+            ...(options?.directory ? {directory: options.directory} : {}),
+            ...(options?.approvalPolicy ? {approvalPolicy: options.approvalPolicy} : {}),
+        }, options);
     }
     resume(profileId: string, sessionId: string, options?: OperationOptions) { return this.session('harness_resume', { ...this.scope, profileId, sessionId }, options); }
     private async session(name: string, args: object, options?: HarnessMutationOptions): Promise<{ session: HarnessSession }> {
