@@ -293,7 +293,7 @@ export class HarnessConversation implements HarnessConversationPort {
         const actions = this.actions(observation);
         const queue = this.instructionQueueProjection(observation);
         observation.canInterrupt = actions.canInterrupt; observation.canRespond = actions.canRespond;
-        return {historyRecovery: this.historyRecovery, executionRecovery: this.session?.executionRecovery, supportsSteer: !!this.profile.capabilities.steer && !!this.client.steer, metrics: this.metricsValue ?? this.session?.metrics, metricsError: this.metricsError, supportsMetrics: !!this.profile.capabilities.metrics && !!this.client.metrics, resultError: commandResultIssue(this.commandResults), ...(this.profile.capabilities.models ? {supportsModels: true} : {}), ...(this.profile.capabilities.slashCommands ? {supportsSlashCommands: true} : {}), ...(this.nativeCommands.length ? {slashCommands: this.availableCommands()} : {}), usage: this.session?.usage, usageUnavailable: this.session?.usageUnavailable, observation, submission: this.submission ? {...this.submission} : undefined, submittedTurnId: this.submittedTurnId, draft: this.draft, draftAttachments: structuredClone(this.draftAttachments), sessionId: this.navigationSessionId ?? this.session?.id, title: this.session?.title.trim() || this.profile.kind,
+        return {executedModel: this.session?.executedModel, historyRecovery: this.historyRecovery, executionRecovery: this.session?.executionRecovery, supportsSteer: !!this.profile.capabilities.steer && !!this.client.steer, metrics: this.metricsValue ?? this.session?.metrics, metricsError: this.metricsError, supportsMetrics: !!this.profile.capabilities.metrics && !!this.client.metrics, resultError: commandResultIssue(this.commandResults), ...(this.profile.capabilities.models ? {supportsModels: true} : {}), ...(this.profile.capabilities.slashCommands ? {supportsSlashCommands: true} : {}), ...(this.nativeCommands.length ? {slashCommands: this.availableCommands()} : {}), usage: this.session?.usage, usageUnavailable: this.session?.usageUnavailable, observation, submission: this.submission ? {...this.submission} : undefined, submittedTurnId: this.submittedTurnId, draft: this.draft, draftAttachments: structuredClone(this.draftAttachments), sessionId: this.navigationSessionId ?? this.session?.id, title: this.session?.title.trim() || this.profile.kind,
             attachments: this.writable ? this.profile.capabilities.attachments : undefined,
             deletedSessionIds: this.deletedSessionIds.slice(),
             archived: !!this.session?.archived,
@@ -698,7 +698,9 @@ export class HarnessConversation implements HarnessConversationPort {
     private async inspect(page: HarnessEvents): Promise<void> {
         if (!this.session || !this.client.inspect || Date.now() - this.inspectedAt < 15_000) return;
         const current = (await this.client.inspect(this.profile.id, this.session.id, this.options())).session;
-        this.session = {...current, updatedAt:latestHarnessActivity(current.updatedAt,this.session.updatedAt)};
+        const executedModel = current.executedModel ?? (current.id === this.session.id && (!current.lastTurnId || current.lastTurnId === this.session.lastTurnId)
+            ? this.session.executedModel : undefined);
+        this.session = {...current, executedModel, updatedAt:latestHarnessActivity(current.updatedAt,this.session.updatedAt)};
         this.observedAt = Date.now(); this.inspectedAt = this.observedAt;
         if (this.session.lastTurnId) this.recordTurnResult(this.session.lastTurnId, this.session.lastTurnResult);
         this.requests = page.requests.filter(r => r.params?.threadId === this.session?.id).flatMap(request => nativeRequest(request, page.epoch));

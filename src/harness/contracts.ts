@@ -20,7 +20,14 @@ export interface HarnessExecutionRecovery {
     state: 'running' | 'detached' | 'unknown'; checkedAt: number;
     runtimeId: string; processId: number; childPid: number; runtimeStartedAt: number;
 }
+/** Model reported by native execution, independent of the next submission selection. */
+export interface HarnessExecutedModel {
+    modelId: string;
+    reasoningEffort?: string;
+    providerId?: string;
+}
 export interface HarnessSession {
+    executedModel?: HarnessExecutedModel;
     /** Opaque persisted-history revision, independent of this runtime's event cursor. */
     historyRevision?: string;
     executionRecovery?: HarnessExecutionRecovery;

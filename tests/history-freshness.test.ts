@@ -45,6 +45,19 @@ it('does not acknowledge a changed revision until its history has been read succ
     } finally {await f.view.close();}
 });
 
+it('keeps the model reported by history when a status summary omits it', async () => {
+    const f = await fixture();
+    try {
+        const history = await f.client.read();
+        const executedModel = {modelId: 'gemini-4-neon', reasoningEffort: 'high'};
+        const observed = {...history, session: {...history.session, executedModel}};
+        f.client.read.mockResolvedValueOnce(observed);
+        expect((await f.view.read()).executedModel).toEqual(executedModel);
+        expect((await f.view.refresh()).executedModel).toEqual(executedModel);
+        expect(f.client.inspect).toHaveBeenCalledOnce();
+    } finally {await f.view.close();}
+});
+
 it('repairs history after event failure even when there is no queued instruction', async () => {
     const f = await fixture(true);
     try {

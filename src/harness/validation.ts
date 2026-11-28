@@ -4,7 +4,7 @@ import { FSError } from '@nestos/vfs-core';
 import {validateMetrics} from './metrics';
 import { validateUsage } from './usage';
 import {validateWriterLock} from './writer-lock';
-import type { HarnessEvents, HarnessHistory, HarnessPage, HarnessProfile, HarnessReceipt, HarnessSession } from './contracts';
+import type { HarnessEvents, HarnessExecutedModel, HarnessHistory, HarnessPage, HarnessProfile, HarnessReceipt, HarnessSession } from './contracts';
 
 function record(value: unknown): Record<string, unknown> {
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid();
@@ -22,6 +22,17 @@ function readSessionMetrics(value: unknown) {
         try {console.warn('[Harness] Optional session metrics unavailable', {operation: 'harness.metrics', stage: 'decode-session', code: 'HARNESS_METRICS_INVALID'});} catch { /* Optional diagnostics cannot block history. */ }
         return undefined;
     }
+}
+function modelIdentifier(value: unknown): string | undefined {
+    return typeof value === 'string' && /^[A-Za-z0-9._:/@+\-]{1,256}$/.test(value) ? value : undefined;
+}
+function readExecutedModel(value: unknown, sessionId: string): HarnessExecutedModel | undefined {
+    if (value == null) return;
+    const started = Date.now(), model = value as Partial<HarnessExecutedModel>;
+    const modelId = modelIdentifier(model.modelId);
+    if (modelId) return {modelId, reasoningEffort: modelIdentifier(model.reasoningEffort), providerId: modelIdentifier(model.providerId)};
+    try {console.warn('[Harness] Invalid execution model', {operation: 'harness.history.read', sessionId, stage: 'decode-executed-model',
+        result: 'failure', code: 'HARNESS_EXECUTED_MODEL_INVALID', durationMs: Date.now() - started});} catch { /* Optional metadata cannot block history. */ }
 }
 export function validateSession(value: unknown): HarnessSession {
     const v = record(value);
@@ -48,7 +59,7 @@ export function validateSession(value: unknown): HarnessSession {
     const usage = v.usage === undefined ? undefined : validateUsage(v.usage, v.id as string);
     if (v.usageUnavailable !== undefined && typeof v.usageUnavailable !== 'boolean') throw invalid();
     const native = v.native && typeof v.native === 'object' ? v.native as Record<string, unknown> : {};
-    return {...v, executionRecovery: validateExecutionRecovery(v.executionRecovery), usage, metrics: readSessionMetrics(v.metrics), writerLock: validateWriterLock(v.writerLock), title: sessionTitle(v.title, native),
+    return {...v, executedModel: readExecutedModel(v.executedModel, v.id), executionRecovery: validateExecutionRecovery(v.executionRecovery), usage, metrics: readSessionMetrics(v.metrics), writerLock: validateWriterLock(v.writerLock), title: sessionTitle(v.title, native),
         lastTurnResult: v.lastTurnResult ?? undefined,
         createdAt: sessionTime(v.createdAt ?? native.createdAt), updatedAt: sessionTime(v.updatedAt ?? native.updatedAt)} as unknown as HarnessSession;
 }
