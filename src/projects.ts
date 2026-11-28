@@ -9,7 +9,7 @@ import type { HarnessClient } from './harness/contracts';
 import { validateFileSearch, validateSearchDirectory, type FileSearchQuery, type FileSearchResult } from './search';
 
 export type HarnessApprovalDefault = 'ask' | 'allowRead' | 'allowAll' | 'deny';
-export type HarnessApprovalDefaults = Partial<Record<'codex' | 'dsh' | 'claude', HarnessApprovalDefault>>;
+export type HarnessApprovalDefaults = Partial<Record<'codex' | 'dsh' | 'claude' | 'agy', HarnessApprovalDefault>>;
 export interface HarnessApprovalSettings {revision: number; defaults: HarnessApprovalDefaults}
 export interface ProjectEnvironment { profile: string | null; variables: Record<string, string> }
 export interface ProjectExecutionSettings {
@@ -227,8 +227,8 @@ function validateApprovalSettings(value: HarnessApprovalSettings): void {
     const defaults = value?.defaults;
     if (!Number.isSafeInteger(value?.revision) || value.revision < 0 || !defaults
         || typeof defaults !== 'object' || Array.isArray(defaults)
-        || Object.entries(defaults).some(([kind, policy]) => !['codex', 'dsh', 'claude'].includes(kind)
-            || !['ask', 'allowAll', 'deny', ...(kind === 'claude' ? ['allowRead'] : [])].includes(policy)))
+        || Object.entries(defaults).some(([kind, policy]) => !['codex', 'dsh', 'claude', 'agy'].includes(kind)
+            || !['ask', 'allowAll', 'deny', ...(['claude', 'agy'].includes(kind) ? ['allowRead'] : [])].includes(policy)))
         throw new FSError('EINVAL', 'Invalid project harness approval settings');
 }
 
