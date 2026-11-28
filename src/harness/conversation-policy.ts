@@ -57,7 +57,8 @@ export function conversationPolicy(facts: ConversationPolicyFacts): HarnessConve
 
 function managementActions(facts: ConversationPolicyFacts, gates: ReturnType<typeof policyGates>) {
     const {session, observation, capabilities, client} = facts;
-    const removable = observation.execution === 'idle' && !!session?.owned || !!session?.archived && session.status === 'notLoaded';
+    const removable = !!session && !session.activeTurnId
+        && (observation.execution === 'idle' || session.status === 'notLoaded' || session.status === 'idle' || session.status === null);
     return {
         canFork: gates.manageable && gates.settled && facts.hasMessages && !!client.fork && !!capabilities.fork && session?.forkable !== false,
         canDelete: gates.manageable && removable && !!client.delete && !!capabilities.delete,

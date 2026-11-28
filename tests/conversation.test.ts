@@ -955,15 +955,15 @@ it('recovers permanent deletion from the receipt before reading missing history 
     expect((await reopened.read()).deletedSessionIds).toEqual(['s', 'child']);
     expect(client.read).toHaveBeenCalledOnce(); await reopened.close();
 });
-it('deletes only idle owned or archived unloaded sessions with a writable native capability', async () => {
+it('deletes idle or unloaded sessions with a writable native capability and rejects active sessions', async () => {
     const client = peer(), capable = {...profile, capabilities: {...profile.capabilities, delete: true}};
     client.delete = vi.fn(async () => ({deletedSessionIds: ['s']}));
-    for (const state of [{status: 'active', owned: true}, {status: 'notLoaded', owned: false}, {status: 'idle', owned: false}]) {
+    for (const state of [{status: 'active', owned: true}, {status: 'idle', owned: true, activeTurnId: 't1'}]) {
         vi.mocked(client.read).mockResolvedValue({session: {...session, ...state}, turns: []});
         const view = new HarnessConversation(client, capable, 'p', 's'); await view.read();
         await expect(view.delete()).rejects.toMatchObject({code: 'EACCES'}); await view.close();
     }
-    vi.mocked(client.read).mockResolvedValue({session: {...session, status: 'notLoaded', owned: false, archived: true}, turns: []});
+    vi.mocked(client.read).mockResolvedValue({session: {...session, status: 'notLoaded', owned: false}, turns: []});
     const readonly = new HarnessConversation(client, capable, 'p', 's', false); await readonly.read();
     await expect(readonly.delete()).rejects.toMatchObject({code: 'EACCES'}); await readonly.close();
     const view = new HarnessConversation(client, capable, 'p', 's'); await view.read();
