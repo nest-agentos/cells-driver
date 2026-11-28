@@ -1,6 +1,6 @@
 import type { HarnessClient, HarnessSession, HarnessProfile, HarnessEvents } from './contracts';
 import { nativeRequest } from './conversation-model';
-import { applyHarnessStatus, harnessObservation, type HarnessObservation } from './state';
+import { applyHarnessStatus, harnessObservation, latestHarnessActivity, observeHarnessActivity, type HarnessObservation } from './state';
 import { ObservationErrors, connectionLost } from './observation-errors';
 
 export interface HarnessStatusRow { profileId: string; sessionId: string; observation: HarnessObservation; title?: string; archived?: boolean; fileVersion?: string; truncated?: boolean }
@@ -122,7 +122,7 @@ export class HarnessStatusObserver implements HarnessStatusPort {
             // A partial enumeration cannot evict known sessions as if they were deleted.
             if (!sessions.has(id) && sessions.size >= 512) continue;
             const prior = state.sessions.get(id);
-            const next = {...session, lastTurnResult: session.lastTurnResult ?? prior?.lastTurnResult,
+            const next = {...session, updatedAt:latestHarnessActivity(session.updatedAt,prior?.updatedAt), lastTurnResult: session.lastTurnResult ?? prior?.lastTurnResult,
                 activeTurnId: session.activeTurnId ?? (session.status === 'active' ? prior?.activeTurnId : null)};
             sessions.set(id, next); state.nativeDisconnected.delete(id);
             observations.set(id, harnessObservation(next, [], {source: 'list', observedAt: this.now()}));
@@ -154,18 +154,19 @@ export class HarnessStatusObserver implements HarnessStatusPort {
                 state.fileVersion = `${page.epoch}:${event.seq}`;
         }
         const changed = new Set<string>();
-        if (!repair) for (const {message} of page.events) {
-            if (message.method === 'harness/disconnected') {
+        for (const {message,timestamp} of page.events) {
+            if (!repair && message.method === 'harness/disconnected') {
                 const id = message.params?.threadId;
                 for (const sessionId of state.sessions.keys()) if (!id || sessionId === id) state.nativeDisconnected.add(sessionId);
             }
             const id = message.params?.threadId;
             if (typeof id !== 'string' || !state.sessions.has(id)) continue;
-            if (message.method === 'thread/deleted') { state.sessions.delete(id); state.observations.delete(id); state.nativeDisconnected.delete(id); continue; }
-            const prior = state.sessions.get(id)!, next = applyHarnessStatus(prior, message);
+            if (!repair && message.method === 'thread/deleted') { state.sessions.delete(id); state.observations.delete(id); state.nativeDisconnected.delete(id); continue; }
+            const prior = state.sessions.get(id)!;
+            const next = repair ? observeHarnessActivity(prior,message,timestamp) : applyHarnessStatus(prior,message,timestamp);
             if (next !== prior) {
                 state.sessions.set(id, next); changed.add(id);
-                if (['thread/status/changed', 'turn/started', 'turn/completed'].includes(message.method)) state.nativeDisconnected.delete(id);
+                if (!repair && ['thread/status/changed', 'turn/started', 'turn/completed'].includes(message.method)) state.nativeDisconnected.delete(id);
             }
         }
         for (const [id, session] of state.sessions) {

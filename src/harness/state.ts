@@ -51,7 +51,25 @@ function settledNativeError(session:HarnessSession|undefined):boolean {
         &&session.writerLock?.status==='not-held';
 }
 /** Only explicit lifecycle notifications can change execution; text deltas are not liveness evidence. */
-export function applyHarnessStatus(session: HarnessSession, message: HarnessEvent['message']): HarnessSession {
+export function applyHarnessStatus(session: HarnessSession, message: HarnessEvent['message'], at?:number): HarnessSession {
+    return observeHarnessActivity(applyLifecycle(session,message),message,at);
+}
+export function latestHarnessActivity(...values:(number|null|undefined)[]):number|null {
+    const latest=Math.max(0,...values.filter((value):value is number=>typeof value==='number'&&Number.isFinite(value)&&value<=8_640_000_000_000_000));
+    return latest||null;
+}
+export function observeHarnessActivity(session:HarnessSession,message:HarnessEvent['message'],at?:number):HarnessSession {
+    if(message.params?.threadId!==session.id)return session;
+    const method=message.method;
+    const item=message.params.item as {type?:unknown}|undefined;
+    const content=['item/started','item/completed'].includes(method)&&typeof item?.type==='string'
+        ||['item/agentMessage/delta','item/commandExecution/outputDelta','item/reasoning/textDelta','item/reasoning/summaryTextDelta'].includes(method)
+            &&typeof message.params.delta==='string'&&!!message.params.delta;
+    if(!content&&!['turn/started','turn/completed'].includes(method))return session;
+    const updatedAt=latestHarnessActivity(session.updatedAt,at);
+    return updatedAt!==session.updatedAt?{...session,updatedAt}:session;
+}
+function applyLifecycle(session: HarnessSession, message: HarnessEvent['message']): HarnessSession {
     const params = message.params;
     if (params?.threadId !== session.id) return session;
     if (message.method === 'thread/name/updated' && typeof params.threadName === 'string') return {...session, title: params.threadName};

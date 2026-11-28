@@ -96,6 +96,16 @@ it('validates native status evidence rather than trusting malformed flags', () =
     expect(() => validateSession({...session, statusDetails: {type: 'active', activeFlags: [1]}})).toThrow();
     expect(validateSession({...session, lastTurnResult: null}).lastTurnResult).toBeUndefined();
 });
+it('advances activity on timestamped content without treating a poll or an older notification as new content', () => {
+    const prior={...session,updatedAt:100};
+    const delta={method:'item/reasoning/textDelta',params:{threadId:'s',delta:'step'}};
+    const changed=applyHarnessStatus(prior,delta,200);
+    expect(changed.updatedAt).toBe(200);
+    expect(changed.status).toBe(prior.status);
+    expect(applyHarnessStatus(changed,delta,150)).toBe(changed);
+    expect(applyHarnessStatus(changed,{method:'thread/tokenUsage/updated',params:{threadId:'s'}},250)).toBe(changed);
+    expect(applyHarnessStatus(changed,{...delta,params:{...delta.params,threadId:'another'}},300)).toBe(changed);
+});
 it('observes 100 unopened sessions with four list pages and one event request, never reading or resuming histories', async () => {
     const {client, observer} = fixture();
     vi.mocked(client.list).mockImplementation(async (_id, query) => {

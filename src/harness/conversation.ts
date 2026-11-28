@@ -16,7 +16,7 @@ import type { HarnessClient, HarnessProfile, HarnessSession, HarnessEvents, Harn
 import { conversationBranches } from './branches';
 import { validateAttachments, validateDeletedSessionIds, validateSession } from './validation';
 import {readStoredAttachments, prepareTurnInput} from './attachments';
-import { applyHarnessStatus, harnessObservation } from './state';
+import { applyHarnessStatus, harnessObservation, latestHarnessActivity } from './state';
 import { ObservationErrors, connectionLost, type HarnessObservationError } from './observation-errors';
 import {validateSubmission, type HarnessConversationJournal} from './conversation-journal';
 import {forkReceipt, forkFailure, validateForkCheckpoint, validateForkReceipt, type ForkCheckpoint, type HarnessForkReceipt} from './forks';
@@ -568,7 +568,8 @@ export class HarnessConversation implements HarnessConversationPort {
                 if (turn.id) this.recordTurnResult(turn.id, turn.status);
             }
             this.messages = this.expandedHistory ? mergeMessages(this.messages, messages) : messages;
-            this.session = {...history.session, ...(deferUsage ? {usage: this.session.usage, usageUnavailable: this.session.usageUnavailable} : {}),
+            this.session = {...history.session, updatedAt:latestHarnessActivity(history.session.updatedAt,this.session.updatedAt),
+                ...(deferUsage ? {usage: this.session.usage, usageUnavailable: this.session.usageUnavailable} : {}),
                 lastTurnResult: history.session.lastTurnResult ?? (history.session.lastTurnId ? this.turnResults.get(history.session.lastTurnId) : undefined)};
             if (!history.recovery && this.session.lastTurnId) this.recordTurnResult(this.session.lastTurnId, this.session.lastTurnResult);
             if (history.eventCursor) this.cursor = {...history.eventCursor};
@@ -696,7 +697,8 @@ export class HarnessConversation implements HarnessConversationPort {
     }
     private async inspect(page: HarnessEvents): Promise<void> {
         if (!this.session || !this.client.inspect || Date.now() - this.inspectedAt < 15_000) return;
-        this.session = (await this.client.inspect(this.profile.id, this.session.id, this.options())).session;
+        const current = (await this.client.inspect(this.profile.id, this.session.id, this.options())).session;
+        this.session = {...current, updatedAt:latestHarnessActivity(current.updatedAt,this.session.updatedAt)};
         this.observedAt = Date.now(); this.inspectedAt = this.observedAt;
         if (this.session.lastTurnId) this.recordTurnResult(this.session.lastTurnId, this.session.lastTurnResult);
         this.requests = page.requests.filter(r => r.params?.threadId === this.session?.id).flatMap(request => nativeRequest(request, page.epoch));
@@ -736,7 +738,7 @@ export class HarnessConversation implements HarnessConversationPort {
         if (method === 'harness/command/updated' && params.threadId === this.session?.id) this.commandUpdated(params);
         if (method === 'harness/commands/updated') this.nativeCommands = validateCommands({commands: params.commands});
         const prior = this.session!;
-        this.session = applyHarnessStatus(prior, {method, params});
+        this.session = applyHarnessStatus(prior, {method, params}, at);
         this.activity.observe(method, params, at, this.session.activeTurnId);
         if (this.session !== prior) {
             this.observedAt = Date.now(); this.source = 'events'; this.gap = false;
