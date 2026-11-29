@@ -8,7 +8,7 @@ export interface HarnessProfile {
     contextId?: string;
     projectCapabilities?: import('../authorization').RemoteProjectCapabilities;
     id: string; kind: string; projectRuntime?: boolean; workspaces: Array<{ id: string }>;
-    capabilities: { sessionChannels?: boolean; workingDirectory?: boolean; executionRecovery?: boolean; sessionDigest?: boolean; historyWithoutUsage?: boolean; metrics?: boolean; models?: boolean; slashCommands?: boolean; commandQueries?: boolean; commandOutputs?: boolean; usage?: boolean; history: boolean; create: boolean; resume: boolean; interrupt: boolean; steer?: boolean; interactions: boolean; fork?: boolean; checkpointFork?: boolean; search?: boolean; searchPrompts?: boolean; searchKeywords?: boolean; rename?: boolean; archive?: boolean; unarchive?: boolean; delete?: boolean; attachments?: Array<'text' | 'image'> };
+    capabilities: { sessionChannels?: boolean; workingDirectory?: boolean; executionRecovery?: boolean; sessionDigest?: boolean; historyWithoutUsage?: boolean; metrics?: boolean; freshMetrics?: boolean; models?: boolean; slashCommands?: boolean; commandQueries?: boolean; commandOutputs?: boolean; usage?: boolean; history: boolean; create: boolean; resume: boolean; interrupt: boolean; steer?: boolean; interactions: boolean; fork?: boolean; checkpointFork?: boolean; search?: boolean; searchPrompts?: boolean; searchKeywords?: boolean; rename?: boolean; archive?: boolean; unarchive?: boolean; delete?: boolean; attachments?: Array<'text' | 'image'> };
 }
 export interface HarnessWriterLock {
     status: 'held' | 'not-held' | 'unknown'; checkedAt: number; acquiredAt?: number | null;
@@ -101,7 +101,7 @@ export interface HarnessModel {id: string; label: string; reasoningEfforts: Arra
 export interface HarnessModelCatalog {models: HarnessModel[]; current?: HarnessModelSelection; default?: HarnessModelSelection}
 export interface HarnessClient {
     digest?(profileId: string, sessionId: string, options?: HarnessHistoryOptions & {expectedRevision?: string; metadataOnly?: boolean}): Promise<import('./digest').HarnessSessionDigest>;
-    metrics?(profileId: string, sessionId: string, options?: HarnessMutationOptions): Promise<import('./metrics').HarnessMetrics>;
+    metrics?(profileId: string, sessionId: string, options?: HarnessMutationOptions & {readonly fresh?: boolean}): Promise<import('./metrics').HarnessMetrics>;
     readCommandOutput?(profileId: string, ref: HarnessCommandOutputRef, options?: HarnessCommandOutputOptions): Promise<HarnessCommandOutputPage>;
     queryCommand?(profileId: string, sessionId: string, command: string, args: string, options?: HarnessQueryOptions): Promise<HarnessCommandResult>;
     commandCatalog?(profileId: string, sessionId?: string, options?: OperationOptions): Promise<HarnessCommandCatalog>;

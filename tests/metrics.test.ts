@@ -38,6 +38,19 @@ it('retains project authorization and revision when reading native metrics', asy
     expect(await client.metrics('native', 's', {requestId: 'metrics-once'})).toEqual(metrics);
     expect(call).toHaveBeenLastCalledWith('harness_session_metrics', {...scope, profileId: 'native', sessionId: 's', requestId: 'metrics-once'}, {requestId: 'metrics-once'});
 });
+it('only forwards an explicit fresh quota request to a supporting node', async () => {
+    for (const freshMetrics of [undefined, true]) {
+        const call = vi.fn(async (name: string, _args: unknown) => name === 'harness_profiles'
+            ? {epoch: 'e', profiles: [{...profile, capabilities: {...profile.capabilities, freshMetrics}}]}
+            : {sessionId: 's', metrics});
+        const client = new CellsHarnessClient({call} as never);
+        await client.metrics('native', 's', {fresh: true});
+        expect(call.mock.lastCall?.[0]).toBe('harness_session_metrics');
+        expect(call).toHaveBeenLastCalledWith('harness_session_metrics',
+            expect.objectContaining({sessionId: 's', ...(freshMetrics ? {fresh: true} : {})}), {fresh: true});
+        if (!freshMetrics) expect(call.mock.lastCall?.[1]).not.toHaveProperty('fresh');
+    }
+});
 it('reads metrics without history, sending or consuming drafts and keeps failures local', async () => {
     const peer = {metrics: vi.fn(async () => metrics), close: vi.fn(async () => {})};
     const view = new HarnessConversation(peer as unknown as HarnessClient, profile, 'p', 's');

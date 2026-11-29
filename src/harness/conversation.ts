@@ -38,15 +38,20 @@ export class HarnessConversation implements HarnessConversationPort {
     private contextRevision = 0;
     private metricsError?: {code: string};
     private metricsRead?: Promise<HarnessConversationSnapshot>;
-    refreshMetrics(): Promise<HarnessConversationSnapshot> {
-        return this.metricsRead ??= this.readMetrics().finally(() => {this.metricsRead = undefined;});
+    private metricsFresh?: Promise<HarnessConversationSnapshot>;
+    refreshMetrics(options?: {readonly fresh?: boolean}): Promise<HarnessConversationSnapshot> {
+        if (options?.fresh) {
+            return this.metricsFresh ??= Promise.resolve(this.metricsRead).then(() => this.readMetrics(true))
+                .finally(() => {this.metricsFresh = undefined;});
+        }
+        return this.metricsFresh ?? (this.metricsRead ??= this.readMetrics(false).finally(() => {this.metricsRead = undefined;}));
     }
-    private async readMetrics(): Promise<HarnessConversationSnapshot> {
+    private async readMetrics(fresh: boolean): Promise<HarnessConversationSnapshot> {
         await this.restore(); const sessionId = this.session?.id, started = Date.now(), operationId = createRequestId();
         if (!sessionId || !this.profile.capabilities.metrics || !this.client.metrics) return this.snapshot();
         const contextRevision = this.contextRevision;
         try {
-            const value = await this.client.metrics(this.profile.id, sessionId, {...this.options(), requestId: operationId});
+            const value = await this.client.metrics(this.profile.id, sessionId, {...this.options(), ...(fresh ? {fresh: true} : {}), requestId: operationId});
             this.lifetime.signal.throwIfAborted();
             if (this.session?.id !== sessionId || this.navigationSessionId || this.deletedSessionIds.length) throw new FSError('ECONFLICT', 'Native metrics target changed');
             const next = validateMetrics(value);
@@ -1060,7 +1065,7 @@ export class HarnessConversation implements HarnessConversationPort {
 
 /** Structural port for hosts; alternate transports do not inherit the implementation. */
 export interface HarnessConversationPort {
-    refreshMetrics?(): Promise<HarnessConversationSnapshot>;
+    refreshMetrics?(options?: {readonly fresh?: boolean}): Promise<HarnessConversationSnapshot>;
     readCommandOutput?(commandId: string, options?: import('./contracts').HarnessCommandOutputOptions): Promise<import('./contracts').HarnessCommandOutputPage>;
     loadCommandOutput?(commandId: string, options?: import('./contracts').HarnessCommandOutputLoadOptions): Promise<ArrayBuffer>;
     reconcileQuery?(operationId: string): Promise<HarnessConversationSnapshot>;

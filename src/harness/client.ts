@@ -16,11 +16,13 @@ import {outputRange, validateCommandOutputRef, validateCommandOutputPage} from '
 /** Native task ownership lives on the gateway; this client never replays a mutation. */
 export class CellsHarnessClient implements HarnessClient {
     private checkpointProfiles: import('./contracts').HarnessProfile[] = [];
-    async metrics(profileId: string, sessionId: string, options?: HarnessMutationOptions) {
+    async metrics(profileId: string, sessionId: string, options?: HarnessMutationOptions & {readonly fresh?: boolean}) {
         if (!this.checkpointProfiles.length) await this.profiles(options);
-        if (!this.checkpointProfiles.find(row => row.id === profileId || row.aliases?.includes(profileId))?.capabilities.metrics)
+        const capabilities = this.checkpointProfiles.find(row => row.id === profileId || row.aliases?.includes(profileId))?.capabilities;
+        if (!capabilities?.metrics)
             throw new FSError('ECAPABILITY', 'Native metrics are unavailable');
-        const value = await this.rpc.call('harness_session_metrics', {...this.scope, profileId, sessionId, requestId: options?.requestId ?? createRequestId()}, options) as {sessionId?: unknown; metrics?: unknown};
+        const value = await this.rpc.call('harness_session_metrics', {...this.scope, profileId, sessionId,
+            ...(options?.fresh && capabilities.freshMetrics ? {fresh: true} : {}), requestId: options?.requestId ?? createRequestId()}, options) as {sessionId?: unknown; metrics?: unknown};
         if (value?.sessionId !== sessionId) throw new FSError('EIO', 'Mismatched native metrics session');
         return validateMetrics(value.metrics);
     }
