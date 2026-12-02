@@ -7,6 +7,22 @@ import { historyMessages, mergeMessages } from '../src/harness/conversation-mode
 import { toolSummary } from '../src/harness/tool-summary';
 const profile: HarnessProfile = {id:'codex', kind:'codex', projectRuntime:true, workspaces:[{id:'p'}], capabilities:{history:true,create:true,resume:true,interrupt:true,interactions:true}};
 const session = {id:'s', title:'Title', cwd:'/projects/p', status:'idle', updatedAt:1, resumable:true, owned:true};
+it('keeps a compact history across reads until a desktop opens the shared conversation', async () => {
+    const client = peer(), view = new HarnessConversation(client, profile, 'p', 's');
+    const history = () => vi.mocked(client.read).mock.lastCall?.[2]?.historyWindow;
+    try {
+        await view.read({historyWindow: 'compact'});
+        expect(history()).toBe('compact');
+        await view.read();
+        expect(history()).toBe('compact');
+        await view.read({historyWindow: 'standard'});
+        expect(history()).toBeUndefined();
+        await view.read({historyWindow: 'compact'});
+        expect(history()).toBeUndefined();
+        expect(client.eventSnapshot).toHaveBeenCalledTimes(4);
+    } finally {await view.close();}
+});
+
 it('submits first input as one node operation and publishes no provisional native identity', async () => {
     const client=peer();let record:HarnessRecovery|undefined;
     const submit=vi.fn(async()=>({session:{...session},turnId:'first-turn'}));

@@ -75,7 +75,7 @@ export interface HarnessHistory {
     eventCursor?: {after: number; eventEpoch: string};
 }
 export interface HarnessEventsOptions extends OperationOptions { toolDetail?: 'summary';sessionId?:string }
-export interface HarnessHistoryOptions extends HarnessEventsOptions { cursor?: string; includeUsage?: false }
+export interface HarnessHistoryOptions extends HarnessEventsOptions { cursor?: string; includeUsage?: false; historyWindow?: 'compact' }
 export interface HarnessReceipt { requestId: string; outcome: 'committed' | 'not-committed' | 'unknown'; result?: unknown; code?: string }
 export interface HarnessMutationOptions extends OperationOptions { requestId?: string; epoch?: string }
 export interface HarnessCreateOptions extends HarnessMutationOptions {directory?: string; approvalPolicy?: 'allowAllForSession'}

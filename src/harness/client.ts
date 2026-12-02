@@ -186,6 +186,7 @@ export class CellsHarnessClient implements HarnessClient {
     async read(profileId: string, sessionId: string, options?: HarnessHistoryOptions): Promise<HarnessHistory> {
         return validateHistory(await this.rpc.call('harness_session_read', { ...this.scope, profileId, sessionId,
             ...(options?.cursor ? {cursor:options.cursor} : {}), ...(options?.toolDetail ? {toolDetail: options.toolDetail} : {}),
+            ...(options?.historyWindow === 'compact' ? {historyWindow: 'compact'} : {}),
             ...(options?.includeUsage === false ? {includeUsage: false} : {}) }, options));
     }
     async inspect(profileId: string, sessionId: string, options?: OperationOptions) {

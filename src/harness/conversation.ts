@@ -12,7 +12,7 @@ import type {HarnessSlashCommand, HarnessModelCatalog, HarnessModelSelection} fr
 import {validateCommands, validateCommandResult, validateCommandReceipts} from './commands';
 import { requestId as createRequestId } from '../files/request-id';
 import { FSError, type OperationOptions } from '@nestos/vfs-core';
-import type { HarnessClient, HarnessProfile, HarnessSession, HarnessEvents, HarnessAttachment } from './contracts';
+import type { HarnessClient, HarnessProfile, HarnessSession, HarnessEvents, HarnessAttachment, HarnessHistory } from './contracts';
 import { conversationBranches } from './branches';
 import { validateAttachments, validateDeletedSessionIds, validateSession } from './validation';
 import {readStoredAttachments, prepareTurnInput} from './attachments';
@@ -251,6 +251,7 @@ export class HarnessConversation implements HarnessConversationPort {
     private terminalReadAt = 0;
     private closing?: Promise<void>;
     private readonly lifetime = new AbortController();
+    private historyWindow?: 'compact' | 'standard';
     constructor(private readonly client: HarnessClient, private readonly profile: HarnessProfile,
         private readonly workspaceId: string, sessionId?: string, private readonly writable = true, private readonly journal?: HarnessConversationJournal) {
         this.errors = new ObservationErrors(profile.id, sessionId);
@@ -554,7 +555,18 @@ export class HarnessConversation implements HarnessConversationPort {
                 code: code && /^[A-Z][A-Z0-9_]{0,79}$/.test(code) ? code : failure ? 'HARNESS_MUTATION_FAILED' : undefined});} catch { /* Diagnostics never change admission. */ }
         }
     }
-    async read(options?: {includeUsage?: false}): Promise<HarnessConversationSnapshot> {
+    private async readHistory(sessionId: string, deferUsage: boolean, requested?: 'compact' | 'standard'): Promise<HarnessHistory> {
+        this.historyWindow = requested === 'standard' ? requested : this.historyWindow ?? requested ?? 'standard';
+        const base = {...this.options(), toolDetail: 'summary' as const, sessionId,
+            ...(deferUsage && {includeUsage: false as const})};
+        const compact = this.historyWindow === 'compact' && !this.pending && !this.instructions.record.items.length;
+        const history = await this.client.read(this.profile.id, sessionId, compact ? {...base, historyWindow: 'compact'} : base);
+        // A concurrent desktop open can promote the shared history, never narrow it.
+        return compact && !this.usesCompactHistory()
+            ? this.client.read(this.profile.id, sessionId, base) : history;
+    }
+    private usesCompactHistory(): boolean {return this.historyWindow === 'compact';}
+    async read(options?: {includeUsage?: false; historyWindow?: 'compact' | 'standard'}): Promise<HarnessConversationSnapshot> {
         const restored = await this.restore();
         if(this.journal?.instructions){
             if (!restored) await this.instructions.reload();
@@ -564,8 +576,7 @@ export class HarnessConversation implements HarnessConversationPort {
         if (this.deletedSessionIds.length) return this.snapshot();
         if (this.session) {
             const deferUsage = options?.includeUsage === false && this.profile.capabilities.historyWithoutUsage;
-            const history = await this.client.read(this.profile.id, this.session.id, {...this.options(), toolDetail: 'summary',
-                sessionId:this.session.id, ...(deferUsage ? {includeUsage: false} : {})});
+            const history = await this.readHistory(this.session.id, deferUsage === true, options?.historyWindow);
             await this.observeHistoryCompletion(history);
             const nativeMessages = historyMessages(history); if (!history.recovery) this.observeCommandHistory(nativeMessages);
             const messages = nativeMessages.map(message => projectCommandMessage(message, this.commandResults));
@@ -1087,7 +1098,7 @@ export interface HarnessConversationPort {
     branches(): Promise<HarnessSession[]>;
     loadEarlier(): Promise<HarnessConversationSnapshot>;
     saveDraft(text: string, attachments?: HarnessAttachment[]): Promise<void>;
-    read(options?: {includeUsage?: false}): Promise<HarnessConversationSnapshot>;
+    read(options?: {includeUsage?: false; historyWindow?: 'compact' | 'standard'}): Promise<HarnessConversationSnapshot>;
     refresh(): Promise<HarnessConversationSnapshot>;
     models?(options?: Pick<OperationOptions, 'timeoutMs'>): Promise<HarnessModelCatalog>;
     send(text: string, attachments?: HarnessAttachment[], selection?: HarnessModelSelection, submissionId?: string): Promise<HarnessConversationSnapshot>;
