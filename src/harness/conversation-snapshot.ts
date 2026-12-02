@@ -37,6 +37,7 @@ export interface HarnessConversationSnapshot extends HarnessConversationActions 
     instructionQueue?: import('./instruction-queue').HarnessQueueProjection;
     sessionId?: string;
     title: string;
+    subagent?: import('./contracts').HarnessSession['subagent'];
     createdAt?: number | null;
     updatedAt?: number | null;
     branchName?: string;

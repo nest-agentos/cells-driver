@@ -299,6 +299,7 @@ export class HarnessConversation implements HarnessConversationPort {
         const queue = this.instructionQueueProjection(observation);
         observation.canInterrupt = actions.canInterrupt; observation.canRespond = actions.canRespond;
         return {executedModel: this.session?.executedModel, historyRecovery: this.historyRecovery, executionRecovery: this.session?.executionRecovery, supportsSteer: !!this.profile.capabilities.steer && !!this.client.steer, metrics: this.metricsValue ?? this.session?.metrics, metricsError: this.metricsError, supportsMetrics: !!this.profile.capabilities.metrics && !!this.client.metrics, resultError: commandResultIssue(this.commandResults), ...(this.profile.capabilities.models ? {supportsModels: true} : {}), ...(this.profile.capabilities.slashCommands ? {supportsSlashCommands: true} : {}), ...(this.nativeCommands.length ? {slashCommands: this.availableCommands()} : {}), usage: this.session?.usage, usageUnavailable: this.session?.usageUnavailable, observation, submission: this.submission ? {...this.submission} : undefined, submittedTurnId: this.submittedTurnId, draft: this.draft, draftAttachments: structuredClone(this.draftAttachments), sessionId: this.navigationSessionId ?? this.session?.id, title: this.session?.title.trim() || this.profile.kind,
+            subagent: this.session?.subagent,
             attachments: this.writable ? this.profile.capabilities.attachments : undefined,
             deletedSessionIds: this.deletedSessionIds.slice(),
             archived: !!this.session?.archived,

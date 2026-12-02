@@ -49,6 +49,7 @@ export function validateSession(value: unknown): HarnessSession {
         || (v.archived !== undefined && typeof v.archived !== 'boolean')
         || (v.archiveAllowed !== undefined && typeof v.archiveAllowed !== 'boolean')
         || !(v.activeTurnId === undefined || v.activeTurnId === null || typeof v.activeTurnId === 'string')) throw invalid();
+    const subagent = validateSubagent(v.subagent);
     if (v.statusDetails !== undefined && v.statusDetails !== null) {
         const status = record(v.statusDetails);
         if (typeof status.type !== 'string' || status.activeFlags !== undefined && (!Array.isArray(status.activeFlags)
@@ -59,9 +60,17 @@ export function validateSession(value: unknown): HarnessSession {
     const usage = v.usage === undefined ? undefined : validateUsage(v.usage, v.id as string);
     if (v.usageUnavailable !== undefined && typeof v.usageUnavailable !== 'boolean') throw invalid();
     const native = v.native && typeof v.native === 'object' ? v.native as Record<string, unknown> : {};
-    return {...v, executedModel: readExecutedModel(v.executedModel, v.id), executionRecovery: validateExecutionRecovery(v.executionRecovery), usage, metrics: readSessionMetrics(v.metrics), writerLock: validateWriterLock(v.writerLock), title: sessionTitle(v.title, native),
+    return {...v, subagent, executedModel: readExecutedModel(v.executedModel, v.id), executionRecovery: validateExecutionRecovery(v.executionRecovery), usage, metrics: readSessionMetrics(v.metrics), writerLock: validateWriterLock(v.writerLock), title: sessionTitle(v.title, native),
         lastTurnResult: v.lastTurnResult ?? undefined,
         createdAt: sessionTime(v.createdAt ?? native.createdAt), updatedAt: sessionTime(v.updatedAt ?? native.updatedAt)} as unknown as HarnessSession;
+}
+export function validateSubagent(value: unknown): NonNullable<HarnessSession['subagent']> | undefined {
+    if (value == null) return;
+    const agent = record(value);
+    if (typeof agent.parentSessionId !== 'string' || !agent.parentSessionId
+        || !(agent.nickname === null || typeof agent.nickname === 'string')
+        || !(agent.parentTitle === undefined || typeof agent.parentTitle === 'string')) throw invalid();
+    return {parentSessionId: agent.parentSessionId, nickname: agent.nickname, parentTitle: agent.parentTitle};
 }
 function sessionTitle(reported: string, native: Record<string, unknown>): string {
     const name = typeof native.name === 'string' ? native.name.trim() : '';

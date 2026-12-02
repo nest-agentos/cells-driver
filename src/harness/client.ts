@@ -7,7 +7,7 @@ import {validateMetrics} from './metrics';
 import { validateUsage } from './usage';
 import {validateModels, validateModelSelection} from './models';
 import {validateCommandCatalog, validateCommandResult} from './commands';
-import { validateDeletedSessionIds, validateHistory, validatePage, validateProfiles, validateReceipt, validateSession } from './validation';
+import { validateSubagent, validateDeletedSessionIds, validateHistory, validatePage, validateProfiles, validateReceipt, validateSession } from './validation';
 import {validateForkResult} from './forks';
 import {validateTurnInput} from './attachments';
 import {decodeCommittedResult} from './committed-result';
@@ -153,7 +153,7 @@ export class CellsHarnessClient implements HarnessClient {
             || typeof row.summary !== 'string' || row.summary.length > 2000 || !(row.updatedAt === null || typeof row.updatedAt === 'number' && Number.isFinite(row.updatedAt))
             || row.itemId !== undefined && row.itemId !== null && typeof row.itemId !== 'string'
             || row.turnId !== undefined && row.turnId !== null && typeof row.turnId !== 'string') throw new FSError('EIO', 'Invalid harness search match');
-        return {...result, matches: result.matches.map(row => ({...row, turnId: row.turnId ?? undefined, itemId: row.itemId ?? undefined}))};
+        return {...result, matches: result.matches.map(row => ({...row, subagent: validateSubagent(row.subagent), turnId: row.turnId ?? undefined, itemId: row.itemId ?? undefined}))};
     }
     async profiles(options?: OperationOptions) {
         checkOperation(options);

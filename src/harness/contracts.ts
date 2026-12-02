@@ -40,6 +40,8 @@ export interface HarnessSession {
     loaded?: boolean;
     parentSessionId?: string | null;
     branchName?: string | null;
+    /** Spawn lineage is independent of conversation forks. */
+    subagent?: {parentSessionId: string; nickname: string | null; parentTitle?: string} | null;
     forkable?: boolean;
     activeTurnId?: string | null;
     statusDetails?: {type: string; activeFlags?: string[]} | null;
@@ -133,5 +135,5 @@ export interface HarnessClient {
     operation(profileId: string, requestId: string, options?: HarnessMutationOptions): Promise<HarnessReceipt>;
     close(): Promise<void>;
 }
-export interface HarnessSearchMatch { sessionId: string; title: string; summary: string; updatedAt: number | null; turnId?: string; itemId?: string }
+export interface HarnessSearchMatch { sessionId: string; title: string; summary: string; updatedAt: number | null; turnId?: string; itemId?: string; subagent?: HarnessSession['subagent'] }
 export interface HarnessSearchResult { matches: HarnessSearchMatch[]; truncated: boolean; nextCursor: null }
