@@ -163,7 +163,7 @@ export class CellsHarnessClient implements HarnessClient {
         const value = validateProfiles(initial ?? await this.rpc.call('harness_profiles', {}, options));
         this.epoch = value.epoch;
         if (this.scope) value.profiles=value.profiles.filter(profile => profile.projectRuntime).map(profile => ({...profile,projectCapabilities:this.scope!.capabilities,workspaces:[{id:this.scope!.projectId}]}));
-        if (this.scope?.capabilities?.sessionControl === false) value.profiles=value.profiles.map(profile => ({...profile, capabilities:{...profile.capabilities,create:false,resume:false,interrupt:false,steer:false,interactions:false,fork:false,checkpointFork:false,rename:false,archive:false,unarchive:false,delete:false}}));
+        if (this.scope?.capabilities?.sessionControl === false) value.profiles=value.profiles.map(profile => ({...profile, capabilities:{...profile.capabilities,create:false,resume:false,interrupt:false,steer:false,interactions:false,fork:false,checkpointFork:false,rename:false,archive:false,unarchive:false,delete:false,manageSessions:false}}));
         this.checkpointProfiles = structuredClone(value.profiles);
         return value;
     }
@@ -223,6 +223,26 @@ export class CellsHarnessClient implements HarnessClient {
     }
     rename(profileId: string, sessionId: string, name: string, options?: HarnessMutationOptions) {
         return this.session('harness_rename', {profileId, sessionId, name}, options);
+    }
+    async manageSessions(profileId: string, action: 'archive' | 'unarchive' | 'delete',
+        items: {sessionId: string; requestId: string}[], options?: HarnessMutationOptions) {
+        if (!this.checkpointProfiles.length) await this.profiles(options);
+        const profile = this.checkpointProfiles.find(row => row.id === profileId || row.aliases?.includes(profileId));
+        if (!profile?.capabilities.manageSessions) throw new FSError('ECAPABILITY', 'Native session batches require an updated Cells node');
+        const result = await this.rpc.call('harness_manage_sessions', {...this.scope, profileId, action, items,
+            epoch: options?.epoch ?? this.epoch, requestId: options?.requestId}, options) as {items?: unknown[]};
+        if (!Array.isArray(result?.items) || result.items.length !== items.length) throw new FSError('EIO', 'Invalid native batch receipt');
+        return result.items.map((value, index) => {
+            const row = value as {sessionId?: unknown; receipt?: unknown};
+            const item = items[index];
+            const receipt = validateReceipt(row?.receipt);
+            if (row?.sessionId !== item.sessionId || receipt.requestId !== item.requestId) throw new FSError('EIO', 'Mismatched native batch receipt');
+            if (receipt.outcome !== 'committed') return {sessionId: item.sessionId, receipt};
+            const result = receipt.result as {session?: unknown; deletedSessionIds?: unknown};
+            receipt.result = action === 'delete' ? {deletedSessionIds: validateDeletedSessionIds(result?.deletedSessionIds, item.sessionId)}
+                : {session: validateSession(result?.session)};
+            return {sessionId: item.sessionId, receipt};
+        });
     }
     archive(profileId: string, sessionId: string, archived: boolean, options?: HarnessMutationOptions) {
         return this.session(archived ? 'harness_archive' : 'harness_unarchive', {profileId, sessionId}, options);

@@ -8,7 +8,7 @@ export interface HarnessProfile {
     contextId?: string;
     projectCapabilities?: import('../authorization').RemoteProjectCapabilities;
     id: string; kind: string; projectRuntime?: boolean; workspaces: Array<{ id: string }>;
-    capabilities: { sessionChannels?: boolean; workingDirectory?: boolean; executionRecovery?: boolean; sessionDigest?: boolean; historyWithoutUsage?: boolean; metrics?: boolean; freshMetrics?: boolean; models?: boolean; slashCommands?: boolean; commandQueries?: boolean; commandOutputs?: boolean; usage?: boolean; history: boolean; create: boolean; resume: boolean; interrupt: boolean; steer?: boolean; interactions: boolean; fork?: boolean; checkpointFork?: boolean; search?: boolean; searchPrompts?: boolean; searchKeywords?: boolean; rename?: boolean; archive?: boolean; unarchive?: boolean; delete?: boolean; attachments?: Array<'text' | 'image'> };
+    capabilities: { sessionChannels?: boolean; workingDirectory?: boolean; executionRecovery?: boolean; sessionDigest?: boolean; historyWithoutUsage?: boolean; metrics?: boolean; freshMetrics?: boolean; models?: boolean; slashCommands?: boolean; commandQueries?: boolean; commandOutputs?: boolean; usage?: boolean; history: boolean; create: boolean; resume: boolean; interrupt: boolean; steer?: boolean; interactions: boolean; fork?: boolean; checkpointFork?: boolean; search?: boolean; searchPrompts?: boolean; searchKeywords?: boolean; rename?: boolean; archive?: boolean; unarchive?: boolean; manageSessions?: boolean; delete?: boolean; attachments?: Array<'text' | 'image'> };
 }
 export interface HarnessWriterLock {
     status: 'held' | 'not-held' | 'unknown'; checkedAt: number; acquiredAt?: number | null;
@@ -117,6 +117,8 @@ export interface HarnessClient {
     subscribeDirectoryPath?(directory: string, listener: () => void): () => void;
     delete?(profileId: string, sessionId: string, options?: HarnessMutationOptions): Promise<{deletedSessionIds: string[]}>;
     rename?(profileId: string, sessionId: string, name: string, options?: HarnessMutationOptions): Promise<{session: HarnessSession}>;
+    manageSessions?(profileId: string, action: 'archive' | 'unarchive' | 'delete',
+        items: {sessionId: string; requestId: string}[], options?: HarnessMutationOptions): Promise<{sessionId: string; receipt: HarnessReceipt}[]>;
     archive?(profileId: string, sessionId: string, archived: boolean, options?: HarnessMutationOptions): Promise<{session: HarnessSession}>;
     search?(profileId: string, query: {query: string; mode: 'title' | 'content' | 'prompt'; archived?: boolean}, options?: OperationOptions): Promise<HarnessSearchResult>;
     profiles(options?: OperationOptions): Promise<{ epoch: string; profiles: HarnessProfile[] }>;
